@@ -1,0 +1,20 @@
+// Reads settings from environment variables once, and fails at startup
+// if something is missing, instead of failing later inside a request.
+export function loadConfig(env = process.env) {
+  const required = (name) => {
+    if (!env[name]) throw new Error(`Missing environment variable: ${name}`);
+    return env[name];
+  };
+  const jwtSecret = required('JWT_SECRET');
+  if (jwtSecret.length < 32) throw new Error('JWT_SECRET must be at least 32 characters');
+
+  return {
+    port: Number(env.PORT ?? 3000),
+    databaseUrl: required('DATABASE_URL'),
+    jwtSecret,
+    webhookSecret: required('WEBHOOK_SECRET'),
+    evalHooksEnabled: env.EVAL_HOOKS_ENABLED === 'true',
+    adminEmail: env.ADMIN_EMAIL || null,
+    adminPassword: env.ADMIN_PASSWORD || null,
+  };
+}

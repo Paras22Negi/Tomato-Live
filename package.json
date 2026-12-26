@@ -1,0 +1,24 @@
+{
+  "name": "tomato-live",
+  "version": "0.1.0",
+  "description": "Order dispatch and live tracking backend",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --env-file=.env --watch src/server.js",
+    "services": "docker compose up -d --wait",
+    "pretest": "node --env-file=.env scripts/prepare-test-db.js",
+    "test": "node --env-file=.env --test \"test/**/*.test.js\""
+  },
+  "dependencies": {
+    "@fastify/jwt": "^10.2.10",
+    "@fastify/swagger": "^9.10.0",
+    "@fastify/swagger-ui": "^6.1.5",
+    "fastify": "^5.12.10",
+    "pg": "^8.23.1"
+  }
+}
