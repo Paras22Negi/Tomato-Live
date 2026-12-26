@@ -9,10 +9,10 @@ after(() => t.stop());
 
 const assignRider = async (orderId) => {
   await t.db.query('UPDATE orders SET rider_id = $2 WHERE id = $1', [orderId, w.rider.id]);
-  await t.db.query('UPDATE riders SET active_orders = 1 WHERE id = $1', [w.rider.id]);
+  await t.db.query('UPDATE riders SET slots_used = 1 WHERE id = $1', [w.rider.id]);
 };
 const riderLoad = async () =>
-  (await t.db.query('SELECT active_orders FROM riders WHERE id = $1', [w.rider.id])).rows[0].active_orders;
+  (await t.db.query('SELECT slots_used FROM riders WHERE id = $1', [w.rider.id])).rows[0].slots_used;
 
 test('order has id, status and a server-computed total', async () => {
   const { status, body } = await w.place(randomUUID(), { ...w.orderBody, total: 1 });

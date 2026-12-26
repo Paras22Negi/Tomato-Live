@@ -88,7 +88,7 @@ test('eval hook does not exist when the flag is off', async () => {
 test('the database itself refuses to exceed rider capacity', async () => {
   const { body } = await t.call('POST', '/api/eval/actors', { body: { riders: 1, near, rider_capacity: 1 } });
   await assert.rejects(
-    t.db.query('UPDATE riders SET active_orders = 2 WHERE id = $1', [body.riders[0].id]),
+    t.db.query('UPDATE riders SET slots_used = 2 WHERE id = $1', [body.riders[0].id]),
     /rider_within_capacity/,
   );
 });

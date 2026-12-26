@@ -5,11 +5,13 @@ import swaggerUi from '@fastify/swagger-ui';
 import { registerErrorHandling } from './errors.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { evalRoutes } from './modules/eval/routes.js';
+import { dispatchRoutes } from './modules/dispatch/routes.js';
+import { locationRoutes } from './modules/locations/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
 import { paymentRoutes } from './modules/payments/routes.js';
 
 // Builds the app without starting it, so tests can use it without a real port.
-export async function buildApp({ config, db, logger = false }) {
+export async function buildApp({ config, db, locations, dispatcher, logger = false }) {
   const app = Fastify({
     logger,
     // Be strict: "5" is not a number. Fastify would otherwise convert it quietly.
@@ -38,7 +40,9 @@ export async function buildApp({ config, db, logger = false }) {
     async () => ({ status: 'ok' }));
 
   await app.register(authRoutes, { db });
-  await app.register(orderRoutes, { db });
+  await app.register(orderRoutes, { db, dispatcher });
+  await app.register(locationRoutes, { db, locations });
+  await app.register(dispatchRoutes, { db, dispatcher });
   await app.register(paymentRoutes, { db, webhookSecret: config.webhookSecret });
   if (config.evalHooksEnabled) await app.register(evalRoutes, { db });
   return app;

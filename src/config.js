@@ -13,6 +13,10 @@ export function loadConfig(env = process.env) {
     databaseUrl: required('DATABASE_URL'),
     jwtSecret,
     webhookSecret: required('WEBHOOK_SECRET'),
+    redisUrl: required('REDIS_URL'),
+    prefix: 'tomato', // start of every Redis key
+    offerTtlSeconds: Number(env.OFFER_TTL_SECONDS ?? 30),
+    dispatchRadiusKm: Number(env.DISPATCH_RADIUS_KM ?? 5),
     evalHooksEnabled: env.EVAL_HOOKS_ENABLED === 'true',
     adminEmail: env.ADMIN_EMAIL || null,
     adminPassword: env.ADMIN_PASSWORD || null,

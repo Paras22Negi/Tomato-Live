@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { signPayload } from '../src/modules/payments/signature.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db.js';
+import { createRedis } from '../src/redis.js';
+import { createDispatcher } from '../src/modules/dispatch/dispatcher.js';
+import { createLocationStore } from '../src/modules/locations/store.js';
 
 export function testDatabaseUrl() {
   const url = new URL(process.env.DATABASE_URL);
@@ -11,12 +14,22 @@ export function testDatabaseUrl() {
 
 export async function startTestApp(overrides = {}) {
   const config = {
-    webhookSecret: 'whsec_test', jwtSecret: 'test-secret-test-secret-test-secret', evalHooksEnabled: true, ...overrides };
+    webhookSecret: 'whsec_test', jwtSecret: 'test-secret-test-secret-test-secret', evalHooksEnabled: true,
+    redisUrl: process.env.REDIS_URL, prefix: `test-${randomUUID()}`, offerTtlSeconds: 30, dispatchRadiusKm: 5,
+    ...overrides,
+  };
   const db = createDb(testDatabaseUrl());
-  const app = await buildApp({ config, db });
+  const redis = createRedis(config.redisUrl);
+  const locations = createLocationStore(redis, `${config.prefix}:riders`);
+  const log = { info() {}, error: console.error };
+  const dispatcher = createDispatcher({ db, redis, locations, config, log });
+  const app = await buildApp({ config, db, locations, dispatcher });
+  // Tests that need background dispatch call dispatcher.start() themselves.
   return {
     app,
     db,
+    locations,
+    dispatcher,
     // inject() sends a fake HTTP request straight into the app.
     call: async (method, url, { body, token, headers = {} } = {}) => {
       const res = await app.inject({
@@ -24,14 +37,21 @@ export async function startTestApp(overrides = {}) {
       });
       return { status: res.statusCode, body: res.json() };
     },
-    stop: async () => { await app.close(); await db.end(); },
+    stop: async () => {
+      await app.close();
+      await dispatcher.stop();
+      const keys = await redis.keys(`${config.prefix}:*`);
+      if (keys.length) await redis.del(keys);
+      redis.disconnect();
+      await db.end();
+    },
   };
 }
 
 // Creates one of each actor plus helpers for the common order steps.
-export async function setupOrderWorld(t) {
+export async function setupOrderWorld(t, near = { lat: 28.6139, lng: 77.209 }) {
   const { body: actors } = await t.call('POST', '/api/eval/actors', {
-    body: { riders: 1, restaurants: 1, customers: 2, near: { lat: 28.6139, lng: 77.209 } },
+    body: { riders: 1, restaurants: 1, customers: 2, near },
   });
   const [customer, stranger] = actors.customers;
   const [restaurant] = actors.restaurants;

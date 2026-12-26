@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AppError } from '../../errors.js';
 import { withTransaction } from '../../db.js';
+import { cancelPendingOffer } from '../dispatch/offers.js';
 import { assertTransition } from './state-machine.js';
 
 export const toPaise = (rupees) => Math.round(rupees * 100);
@@ -80,9 +81,10 @@ export async function changeStatus(db, orderId, next, user) {
       'UPDATE orders SET status = $2, updated_at = now() WHERE id = $1 RETURNING *', [orderId, next]);
     await recordEvent(tx, orderId, next, user.sub);
 
+    if (next === 'CANCELLED') await cancelPendingOffer(tx, orderId);
     // The order is finished, so the rider has room for another one.
     if (order.rider_id && (next === 'DELIVERED' || next === 'CANCELLED')) {
-      await tx.query('UPDATE riders SET active_orders = active_orders - 1 WHERE id = $1', [order.rider_id]);
+      await tx.query('UPDATE riders SET slots_used = slots_used - 1 WHERE id = $1', [order.rider_id]);
     }
     return updated;
   });

@@ -28,7 +28,7 @@ const createBody = {
   },
 };
 
-export async function orderRoutes(app, { db }) {
+export async function orderRoutes(app, { db, dispatcher }) {
   app.post('/api/orders', {
     onRequest: requireRole('customer'),
     schema: {
@@ -67,6 +67,10 @@ export async function orderRoutes(app, { db }) {
         properties: { status: { type: 'string', enum: STATUSES } },
       },
     },
-  }, async (request) => presentOrder(
-    await changeStatus(db, request.params.id, request.body.status, request.user)));
+  }, async (request) => {
+    const order = await changeStatus(db, request.params.id, request.body.status, request.user);
+    // Only drop a note in the queue. The worker finds the rider in the background.
+    if (order.status === 'READY') await dispatcher.enqueue(order.id);
+    return presentOrder(order);
+  });
 }
