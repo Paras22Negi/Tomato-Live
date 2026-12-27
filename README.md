@@ -2,7 +2,7 @@
 
 Order dispatch and live tracking backend for a food delivery app. When food is ready, the nearest free rider gets an offer within seconds. An order never goes to two riders, a rider never carries more than their capacity, and customers watch the rider move with a live ETA.
 
-- **API docs:** `/docs` on the running server (OpenAPI JSON at `/docs/json`)
+- **Live:** https://tomato-live-s3xl.onrender.com (API docs at [/docs](https://tomato-live-s3xl.onrender.com/docs), OpenAPI JSON at `/docs/json`)
 - **Design, data model and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
 - **Stack:** Node.js 24, Fastify, PostgreSQL, Redis, BullMQ
 
@@ -24,6 +24,8 @@ npm run dev               # http://localhost:3000/docs
 | `node --env-file=.env scripts/mock-payment.js <order id> <amount>` | Plays the payment provider |
 
 To run the simulator against a deployment: `BASE_URL=https://... ORDERS=300 SECONDS=120 npm run simulate`
+
+**Measured on the live free-tier deployment** (300 orders, 100 riders, 2 minutes): 300 delivered, 0 double assignments, 0 riders over capacity. Time from READY to the rider seeing the offer: median 1.0 s, 95th percentile 2.0 s, with riders checking once per second.
 
 ## Test logins
 
