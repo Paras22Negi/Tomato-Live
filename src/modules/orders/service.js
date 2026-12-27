@@ -63,7 +63,9 @@ export async function createOrder(db, customerId, idempotencyKey, input) {
 }
 
 export async function getOrder(db, orderId, user) {
-  const { rows: [order] } = await db.query('SELECT * FROM orders WHERE id = $1', [orderId]);
+  const { rows: [order] } = await db.query(
+    `SELECT o.*, r.lat AS pickup_lat, r.lng AS pickup_lng
+     FROM orders o JOIN restaurants r ON r.id = o.restaurant_id WHERE o.id = $1`, [orderId]);
   assertCanSee(order, user);
   return order;
 }
@@ -98,5 +100,5 @@ function assertCanSee(order, user) {
   }
 }
 
-const recordEvent = (tx, orderId, status, actorId) => tx.query(
+export const recordEvent = (tx, orderId, status, actorId) => tx.query(
   'INSERT INTO order_events (order_id, status, actor_id) VALUES ($1, $2, $3)', [orderId, status, actorId]);

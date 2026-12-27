@@ -54,6 +54,8 @@ export async function authRoutes(app, { db }) {
   });
 
   app.post('/api/auth/login', {
+    // Per email, so passwords cannot be guessed by trying thousands of them.
+    config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: (r) => `login:${r.body.email.toLowerCase()}` } },
     schema: {
       tags: ['auth'],
       summary: 'Exchange email and password for a token',
@@ -78,13 +80,4 @@ export async function authRoutes(app, { db }) {
     onRequest: requireRole(),
     schema: { tags: ['auth'], summary: 'Who am I?', security: [{ bearer: [] }] },
   }, async (request) => ({ id: request.user.sub, role: request.user.role }));
-}
-
-export async function ensureAdmin(db, config) {
-  if (!config.adminEmail || !config.adminPassword) return;
-  await db.query(
-    `INSERT INTO users (role, name, email, password_hash) VALUES ('admin', 'Admin', $1, $2)
-     ON CONFLICT (email) DO NOTHING`,
-    [config.adminEmail.toLowerCase(), await hashPassword(config.adminPassword)],
-  );
 }

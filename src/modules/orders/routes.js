@@ -1,5 +1,6 @@
 import { requireRole } from '../auth/guards.js';
 import { idParams, locationSchema } from '../../schemas.js';
+import { trackingState } from '../tracking/eta.js';
 import { changeStatus, createOrder, getOrder, presentOrder } from './service.js';
 import { STATUSES } from './state-machine.js';
 
@@ -28,7 +29,7 @@ const createBody = {
   },
 };
 
-export async function orderRoutes(app, { db, dispatcher }) {
+export async function orderRoutes(app, { db, dispatcher, hub, locations }) {
   app.post('/api/orders', {
     onRequest: requireRole('customer'),
     schema: {
@@ -52,7 +53,12 @@ export async function orderRoutes(app, { db, dispatcher }) {
   app.get('/api/orders/:id', {
     onRequest: requireRole(),
     schema: { tags: ['orders'], summary: 'Get one order', security, params: idParams },
-  }, async (request) => presentOrder(await getOrder(db, request.params.id, request.user)));
+  }, async (request) => {
+    const order = await getOrder(db, request.params.id, request.user);
+    const position = order.rider_id && (await locations.get(order.rider_id)).location;
+    const { rider, eta_seconds, eta_at } = trackingState(order, position);
+    return { ...presentOrder(order), rider, eta_seconds, eta_at };
+  });
 
   app.post('/api/orders/:id/status', {
     onRequest: requireRole(),
@@ -71,6 +77,7 @@ export async function orderRoutes(app, { db, dispatcher }) {
     const order = await changeStatus(db, request.params.id, request.body.status, request.user);
     // Only drop a note in the queue. The worker finds the rider in the background.
     if (order.status === 'READY') await dispatcher.enqueue(order.id);
+    await hub.publish(`order:${order.id}`, {});
     return presentOrder(order);
   });
 }

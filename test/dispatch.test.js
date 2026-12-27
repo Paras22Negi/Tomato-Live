@@ -147,3 +147,16 @@ test('RACE: 60 orders, 20 riders: one rider each, capacity never exceeded', asyn
   assert.ok(maxSeen >= 1 && maxSeen <= 2, `max load ${maxSeen}`);
   assert.deepEqual(await Promise.all(riders.map(slots)), riders.map(() => 0));
 });
+
+test('BATCHING: a second order going the same way joins the same rider', async () => {
+  const [first, closer] = await onlineRiders(2);
+  await t.locations.save(closer.id, { lat: near.lat + 0.05, lng: near.lng }); // outside 5 km for now
+  const order = await readyOrder();
+  assert.equal((await answer(first, await waitForOffer(first))).body.batched, false);
+  await t.locations.save(closer.id, near); // now nearer to the restaurant than the first rider
+  await readyOrder();
+  const second = await waitForOffer(first);
+  assert.notEqual(second.order_id, order.id);
+  assert.equal((await answer(first, second)).body.batched, true);
+  assert.deepEqual(await offersOf(closer), []);
+});

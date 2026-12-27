@@ -18,7 +18,11 @@ export function loadConfig(env = process.env) {
     offerTtlSeconds: Number(env.OFFER_TTL_SECONDS ?? 30),
     dispatchRadiusKm: Number(env.DISPATCH_RADIUS_KM ?? 5),
     evalHooksEnabled: env.EVAL_HOOKS_ENABLED === 'true',
-    adminEmail: env.ADMIN_EMAIL || null,
-    adminPassword: env.ADMIN_PASSWORD || null,
+    demoAccounts: env.DEMO_ACCOUNTS === 'true',
+    rateLimitPerMinute: Number(env.RATE_LIMIT_PER_MINUTE ?? 1200),
+    groqApiKey: env.GROQ_API_KEY || null,
+    groqModel: env.GROQ_MODEL || 'openai/gpt-oss-120b',
+    geminiApiKey: env.GEMINI_API_KEY || null,
+    geminiModel: env.GEMINI_MODEL || 'gemini-flash-lite-latest',
   };
 }

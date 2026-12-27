@@ -7,7 +7,7 @@ const security = [{ bearer: [] }];
 const uuid = { type: 'string', format: 'uuid' };
 const offerParams = { type: 'object', required: ['id', 'offerId'], properties: { id: uuid, offerId: uuid } };
 
-export async function dispatchRoutes(app, { db, dispatcher }) {
+export async function dispatchRoutes(app, { db, dispatcher, hub }) {
   const onRequest = [requireRole('rider'), requireSelf];
 
   app.get('/api/riders/:id/offers', {
@@ -18,7 +18,11 @@ export async function dispatchRoutes(app, { db, dispatcher }) {
   app.post('/api/riders/:id/offers/:offerId/accept', {
     onRequest,
     schema: { tags: ['riders'], summary: 'Accept an offer within 30 seconds', security, params: offerParams },
-  }, async (request) => acceptOffer(db, request.params.id, request.params.offerId));
+  }, async (request) => {
+    const result = await acceptOffer(db, request.params.id, request.params.offerId);
+    await hub.publish(`order:${result.order_id}`, {}); // the customer sees their rider
+    return result;
+  });
 
   app.post('/api/riders/:id/offers/:offerId/decline', {
     onRequest,

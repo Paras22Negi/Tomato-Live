@@ -11,7 +11,7 @@ export async function requireSelf(request) {
   }
 }
 
-export async function locationRoutes(app, { db, locations }) {
+export async function locationRoutes(app, { db, locations, hub }) {
   app.post('/api/riders/:id/location', {
     onRequest: [requireRole('rider'), requireSelf],
     schema: {
@@ -20,7 +20,9 @@ export async function locationRoutes(app, { db, locations }) {
     },
   }, async (request) => {
     // Redis only. Pings never touch Postgres.
-    await locations.save(request.params.id, request.body);
+    const { lat, lng } = request.body;
+    await locations.save(request.params.id, { lat, lng });
+    await hub.publish(`rider:${request.params.id}`, { lat, lng });
     return { ok: true };
   });
 

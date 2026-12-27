@@ -1,11 +1,12 @@
 import { AppError } from '../../errors.js';
 import { withTransaction } from '../../db.js';
+import { recordEvent } from '../orders/service.js';
 
 // LOCKING RULE for everything below: lock the order first, then the rider.
 // Whoever holds the order's lock is the only one deciding that order's fate.
 
 const lockOrder = async (tx, orderId) => (await tx.query(
-  'SELECT id, status, rider_id FROM orders WHERE id = $1 FOR UPDATE', [orderId])).rows[0];
+  'SELECT id, status, rider_id, restaurant_id, drop_lat, drop_lng FROM orders WHERE id = $1 FOR UPDATE', [orderId])).rows[0];
 
 const findPending = async (tx, orderId) => (await tx.query(
   `SELECT id, rider_id, expires_at,
@@ -35,24 +36,32 @@ export function offerToNextRider(db, orderId, candidateIds, ttlSeconds) {
     if (pending) await closeOffer(tx, pending, 'EXPIRED');
 
     // Candidates arrive nearest first. Riders already asked about this order go to
-    // the back of the line. SKIP LOCKED: if another dispatch is using a rider right
+    // the back of the line. BATCHING: a rider still waiting at this restaurant for an
+    // order going within about 1 km of this one comes first, so one trip serves both.
+    // SKIP LOCKED: if another dispatch is using a rider right
     // now, take the next one instead of waiting.
     const { rows: [rider] } = await tx.query(
-      `SELECT r.id
+      `SELECT r.id, batch.found AS batched
        FROM unnest($1::uuid[]) WITH ORDINALITY AS c(id, distance_rank)
        JOIN riders r ON r.id = c.id
+       CROSS JOIN LATERAL (SELECT EXISTS (
+         SELECT 1 FROM orders b
+         WHERE b.rider_id = r.id AND b.status = 'READY' AND b.restaurant_id = $3
+           AND abs(b.drop_lat - $4) < 0.009
+           AND abs(b.drop_lng - $5) * cos(radians($4)) < 0.009) AS found) batch
        WHERE r.slots_used < r.capacity
        ORDER BY (SELECT count(*) FROM offers o WHERE o.order_id = $2 AND o.rider_id = r.id),
-                c.distance_rank
+                batch.found DESC, c.distance_rank
        LIMIT 1
-       FOR UPDATE OF r SKIP LOCKED`, [candidateIds, orderId]);
+       FOR UPDATE OF r SKIP LOCKED`,
+      [candidateIds, orderId, order.restaurant_id, order.drop_lat, order.drop_lng]);
     if (!rider) return { state: 'no_rider' };
 
     await tx.query('UPDATE riders SET slots_used = slots_used + 1 WHERE id = $1', [rider.id]);
     const { rows: [offer] } = await tx.query(
-      `INSERT INTO offers (order_id, rider_id, expires_at)
-       VALUES ($1, $2, clock_timestamp() + make_interval(secs => $3))
-       RETURNING id, rider_id, expires_at`, [orderId, rider.id, ttlSeconds]);
+      `INSERT INTO offers (order_id, rider_id, expires_at, batched)
+       VALUES ($1, $2, clock_timestamp() + make_interval(secs => $3), $4)
+       RETURNING id, rider_id, expires_at`, [orderId, rider.id, ttlSeconds, rider.batched]);
     return { state: 'offered', offer: { ...offer, ms_left: ttlSeconds * 1000 } };
   });
 }
@@ -66,7 +75,7 @@ async function lockOfferForAnswer(tx, riderId, offerId) {
   // Read the offer again now that we hold the lock: it may have just changed.
   // clock_timestamp() is the real time; now() would be when we STARTED waiting.
   const { rows: [offer] } = await tx.query(
-    `SELECT id, order_id, rider_id, status, expires_at > clock_timestamp() AS in_time
+    `SELECT id, order_id, rider_id, status, batched, expires_at > clock_timestamp() AS in_time
      FROM offers WHERE id = $1`, [offerId]);
   return { order, offer };
 }
@@ -86,8 +95,11 @@ export function acceptOffer(db, riderId, offerId) {
       await tx.query("UPDATE offers SET status = 'ACCEPTED' WHERE id = $1", [offerId]);
       // The slot reserved by the offer simply becomes the order's slot.
       await tx.query('UPDATE orders SET rider_id = $2 WHERE id = $1', [order.id, riderId]);
+      await recordEvent(tx, order.id, 'RIDER_ASSIGNED', riderId);
     }
-    return { offer_id: offerId, order_id: order.id, rider_id: riderId, status: 'ACCEPTED' };
+    return {
+      offer_id: offerId, order_id: order.id, rider_id: riderId, status: 'ACCEPTED', batched: offer.batched,
+    };
   });
 }
 

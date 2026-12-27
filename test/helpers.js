@@ -2,9 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { signPayload } from '../src/modules/payments/signature.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db.js';
-import { createRedis } from '../src/redis.js';
-import { createDispatcher } from '../src/modules/dispatch/dispatcher.js';
-import { createLocationStore } from '../src/modules/locations/store.js';
+import { createServices } from '../src/services.js';
 
 export function testDatabaseUrl() {
   const url = new URL(process.env.DATABASE_URL);
@@ -12,18 +10,18 @@ export function testDatabaseUrl() {
   return url.toString();
 }
 
-export async function startTestApp(overrides = {}) {
+export async function startTestApp({ ai, ...overrides } = {}) {
   const config = {
     webhookSecret: 'whsec_test', jwtSecret: 'test-secret-test-secret-test-secret', evalHooksEnabled: true,
     redisUrl: process.env.REDIS_URL, prefix: `test-${randomUUID()}`, offerTtlSeconds: 30, dispatchRadiusKm: 5,
+    rateLimitPerMinute: 100_000,
     ...overrides,
   };
   const db = createDb(testDatabaseUrl());
-  const redis = createRedis(config.redisUrl);
-  const locations = createLocationStore(redis, `${config.prefix}:riders`);
-  const log = { info() {}, error: console.error };
-  const dispatcher = createDispatcher({ db, redis, locations, config, log });
-  const app = await buildApp({ config, db, locations, dispatcher });
+  const services = createServices({ config, db, log: { info() {}, warn() {}, error: console.error } });
+  if (ai) services.ai = ai;
+  const { redis, locations, dispatcher } = services;
+  const app = await buildApp({ config, services });
   // Tests that need background dispatch call dispatcher.start() themselves.
   return {
     app,
@@ -39,10 +37,9 @@ export async function startTestApp(overrides = {}) {
     },
     stop: async () => {
       await app.close();
-      await dispatcher.stop();
       const keys = await redis.keys(`${config.prefix}:*`);
       if (keys.length) await redis.del(keys);
-      redis.disconnect();
+      await services.stop();
       await db.end();
     },
   };

@@ -1,0 +1,40 @@
+# Render Blueprint: one free web service (API + dispatch worker) and one free Redis.
+# Postgres lives on Neon, because Render's free Postgres expires after 30 days.
+services:
+  - type: web
+    name: tomato-live
+    runtime: node
+    plan: free
+    region: singapore # same region as the Neon database
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATABASE_URL
+        sync: false # asked for in the dashboard, never stored in the repo
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tomato-live-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test # public test value required by the brief
+      - key: EVAL_HOOKS_ENABLED
+        value: "true"
+      - key: DEMO_ACCOUNTS
+        value: "true"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+  - type: keyvalue
+    name: tomato-live-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction # the job queue must never lose entries silently
+    ipAllowList: [] # reachable only from inside Render
